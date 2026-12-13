@@ -1,0 +1,6 @@
+.DS_Store
+_pulled/
+dist/
+cosign.key
+cosign.pub
+*.local

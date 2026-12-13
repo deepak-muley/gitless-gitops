@@ -1,0 +1,43 @@
+# Chart artifact: oci://ghcr.io/stefanprodan/charts/podinfo:6.7.1
+# Default `flux install` includes helm-controller, which this release needs.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: podinfo-helm
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: podinfo-chart
+  namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+spec:
+  interval: 10m
+  timeout: 2m
+  url: oci://ghcr.io/stefanprodan/charts/podinfo
+  ref:
+    tag: "6.7.1"
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: podinfo
+  namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+spec:
+  interval: 10m
+  timeout: 5m
+  releaseName: podinfo
+  targetNamespace: podinfo-helm
+  chartRef:
+    kind: OCIRepository
+    name: podinfo-chart
+  values:
+    replicaCount: 1

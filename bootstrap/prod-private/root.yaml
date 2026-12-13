@@ -1,0 +1,46 @@
+# Private-package prod root. Requires flux-system/ghcr-auth.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: cluster-prod
+  namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+spec:
+  interval: 5m
+  timeout: 2m
+  url: oci://ghcr.io/deepak-muley/gitless-gitops/clusters
+  ref:
+    tag: latest
+  secretRef:
+    name: ghcr-auth
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: cluster-prod
+  namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+spec:
+  interval: 5m
+  retryInterval: 1m
+  timeout: 5m
+  prune: true
+  wait: true
+  sourceRef:
+    kind: OCIRepository
+    name: cluster-prod
+  path: ./prod
+  patches:
+    - target:
+        group: source.toolkit.fluxcd.io
+        version: v1
+        kind: OCIRepository
+        name: podinfo-prod
+        namespace: flux-system
+      patch: |
+        - op: add
+          path: /spec/secretRef
+          value:
+            name: ghcr-auth

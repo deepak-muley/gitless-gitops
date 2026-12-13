@@ -1,0 +1,101 @@
+name: publish
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: publish-ghcr
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install kustomize
+        run: |
+          set -euo pipefail
+          ver=v5.6.0
+          case "$(uname -m)" in
+            x86_64) karch=amd64 ;;
+            aarch64|arm64) karch=arm64 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${ver}/kustomize_${ver}_linux_${karch}.tar.gz" -o /tmp/kustomize.tgz
+          sudo tar -C /usr/local/bin -xzf /tmp/kustomize.tgz
+          kustomize version
+
+      - name: Validate kustomize packages
+        run: bash ./hack/validate.sh
+
+  publish:
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install kustomize
+        run: |
+          set -euo pipefail
+          ver=v5.6.0
+          case "$(uname -m)" in
+            x86_64) karch=amd64 ;;
+            aarch64|arm64) karch=arm64 ;;
+            *) echo "unsupported arch $(uname -m)"; exit 1 ;;
+          esac
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${ver}/kustomize_${ver}_linux_${karch}.tar.gz" -o /tmp/kustomize.tgz
+          sudo tar -C /usr/local/bin -xzf /tmp/kustomize.tgz
+
+      - name: Setup Flux CLI
+        uses: fluxcd/flux2/action@main
+        with:
+          # Matches the Flux 2.7 API this lab's manifests use.
+          version: "2.7.5"
+
+      - name: Setup Cosign
+        uses: sigstore/cosign-installer@v3.8.1
+        with:
+          # Cosign v2 signatures verify on Flux 2.7. Cosign v3 bundles need a newer Flux.
+          cosign-release: v2.4.3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push and sign artifacts
+        env:
+          SIGN: "1"
+          REGISTRY: ghcr.io/${{ github.repository }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            bash ./hack/push.sh prod
+          else
+            bash ./hack/push.sh dev
+          fi
+
+      - name: Try to make packages public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash ./hack/make-public.sh

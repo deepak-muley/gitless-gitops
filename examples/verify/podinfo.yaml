@@ -1,0 +1,40 @@
+# Replacement for clusters/dev/podinfo.yaml once CI has signed apps/podinfo:dev.
+# Keyless verification needs outbound access to Fulcio and the public Rekor log.
+# issuer and subject are regular expressions.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: podinfo-dev
+  namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+spec:
+  interval: 1m
+  timeout: 2m
+  url: oci://ghcr.io/deepak-muley/gitless-gitops/apps/podinfo
+  ref:
+    tag: dev
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: "^https://token\\.actions\\.githubusercontent\\.com$"
+        subject: "^https://github\\.com/deepak-muley/gitless-gitops/\\.github/workflows/publish\\.yaml@refs/heads/main$"
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: podinfo-dev
+  namespace: flux-system
+  labels:
+    app.kubernetes.io/part-of: gitless-gitops
+spec:
+  interval: 1m
+  retryInterval: 30s
+  timeout: 5m
+  prune: true
+  wait: true
+  sourceRef:
+    kind: OCIRepository
+    name: podinfo-dev
+  path: ./overlays/dev
+  targetNamespace: podinfo-dev
